@@ -1,0 +1,4 @@
+venv/
+ml-latest-small/
+data.zip
+__pycache__/
