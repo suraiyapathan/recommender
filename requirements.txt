@@ -4,3 +4,4 @@ scikit-learn
 django
 sqlalchemy
 psycopg[binary]
+requests

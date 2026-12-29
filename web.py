@@ -36,29 +36,100 @@ def hybrid(user):
     score = 0.7 * scale(pred.loc[user]) + 0.3 * scale(content)
     return score.drop(seen[seen > 0].index).nlargest(10).index
 
+STYLE = """<meta charset="utf-8"><style>
+body{margin:0;background:#141414;color:#fff;font-family:Helvetica,Arial,sans-serif}
+nav{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:center;padding:18px 4%}
+.logo{text-decoration:none;color:#ff4d5a;font-size:28px;font-weight:800}
+input,select{background:#222;color:#fff;border:1px solid #555;padding:8px;border-radius:4px}
+button{background:#ff4d5a;color:#fff;border:0;padding:9px 18px;border-radius:4px;font-weight:700;cursor:pointer}
+.hero{padding:70px 4%;background:linear-gradient(100deg,#000 30%,#5b1620)}
+.hero h1{font-size:40px;margin:8px 0}
+h2{margin:28px 4% 8px;font-size:20px}
+.row{display:flex;gap:12px;overflow-x:auto;padding:10px 4%}
+.card{color:#fff;text-decoration:none;flex:0 0 170px;height:255px;border-radius:8px;padding:12px;box-sizing:border-box;display:flex;flex-direction:column;justify-content:flex-end;transition:transform .2s}
+.card:hover{transform:scale(1.07)}
+.card span{font-size:12px;color:#ccc;margin-top:6px}
+</style>"""
+
+import os, requests
+from functools import lru_cache
+from concurrent.futures import ThreadPoolExecutor
+
+KEY = os.environ.get("TMDB_KEY", "")
+links = pd.read_csv("ml-latest-small/links.csv").set_index("movieId")["tmdbId"]
+
+@lru_cache(maxsize=None)
+def fetch(i):
+    r = requests.get(f"https://api.themoviedb.org/3/movie/{int(links[i])}", params={"api_key": KEY}, timeout=5)
+    r.raise_for_status()
+    p = r.json().get("poster_path")
+    return "https://image.tmdb.org/t/p/w342" + p if p else ""
+
+def poster(i):
+    try:
+        return fetch(int(i)) if KEY else ""
+    except Exception as e:
+        print("Poster nahi mila:", i, type(e).__name__)
+        return ""
+
+def background(i, hue):
+    url = poster(i)
+    if url:
+        return f"background:linear-gradient(transparent 45%,#000 95%),url({url}) center/cover"
+    return f"background:linear-gradient(160deg,hsl({hue},55%,40%),#1b1b1b)"
+
+def card(i):
+    hue = int(i) * 47 % 360
+    title = escape(movies.title[i])
+    genres = escape(movies.genres[i].replace("|", " · "))
+    return f'<a class="card" href="/?movie={int(i)}" style="{background(i, hue)}"><b>{title}</b><span>{genres}</span><span>★ {stars(i)}</span></a>'
+
+def row(name, ids):
+    list(ThreadPoolExecutor(8).map(poster, ids))
+    cards = "".join(card(i) for i in ids)
+    return f'<h2>{escape(name)}</h2><div class="row">{cards}</div>'
+
+def top(genre):
+    return popular[popular.genres.str.contains(genre, regex=False)].head(10).index
+
+def stars(i):
+    return round(float(s["mean"].get(i, 0)), 1)
+
+def movie_page(i):
+    from sklearn.metrics.pairwise import cosine_similarity
+    items = svd.components_.T
+    x = items[[matrix.columns.get_loc(i)]]
+    sim = pd.Series(cosine_similarity(x, items)[0], index=matrix.columns)
+    ids = sim.drop(i).nlargest(10).index
+    return HttpResponse(f"""{STYLE}<nav><a class="logo" href="/">CineMatch</a></nav>
+    <div class="hero"><h1>{escape(movies.title[i])}</h1>
+    <div>{escape(movies.genres[i].replace("|", " · "))}</div>
+    <div>★ {stars(i)} / 5</div></div>{row("Is movie jaisi aur movies", ids)}""")
+
 def home(request):
+    m = request.GET.get("movie", "")
+    if m.isdigit() and int(m) in matrix.columns:
+        return movie_page(int(m))
     user = request.GET.get("user", "").strip()
     genre = request.GET.get("genre", "")
     if user.isdigit() and int(user) in matrix.index:
-        heading, ids = "User " + user + " ke liye", hybrid(int(user))
+        ids = hybrid(int(user))
+        rows = row("Aapke liye", ids) + row("Aapki top rated movies", matrix.loc[int(user)].nlargest(10).index)
     else:
-        found = popular[popular.genres.str.contains(genre, regex=False)]
-        heading, ids = "Popular movies (naya user)", found.head(10).index
-    items = "".join(
-        f"<li><b>{escape(movies.title[i])}</b> - {escape(movies.genres[i].replace('|', ', '))}</li>"
-        for i in ids)
+        ids = top(genre)
+        rows = row("Popular " + (genre or "movies"), ids)
+    rows += row("Popular Action", top("Action")) + row("Popular Comedy", top("Comedy"))
     options = "".join(
         f"<option {'selected' if x == genre else ''}>{x}</option>"
         for x in ["Action", "Comedy", "Drama", "Romance", "Thriller", "Sci-Fi", "Horror"])
-    return HttpResponse(f"""
-    <body style="font-family:sans-serif;max-width:700px;margin:40px auto">
-    <h1>Movie Recommendation System</h1>
-    <form>
-      User ID (1-610): <input name="user" value="{escape(user)}">
-      Genre (naye user ke liye): <select name="genre"><option value="">All</option>{options}</select>
-      <button>Recommend</button>
-    </form>
-    <h2>{escape(heading)}</h2><ol>{items}</ol></body>""")
+    hero = ids[0]
+    return HttpResponse(f"""{STYLE}
+    <nav><div class="logo">CineMatch</div>
+    <form><input name="user" placeholder="User ID (1-610)" value="{escape(user)}">
+    <select name="genre"><option value="">All genres</option>{options}</select>
+    <button>Recommend</button></form></nav>
+    <div class="hero"><div>TOP PICK</div><h1>{escape(movies.title[hero])}</h1>
+    <div>{escape(movies.genres[hero].replace("|", " · "))}</div></div>{rows}""")
 
 def api(request):
     from django.http import JsonResponse
@@ -70,5 +141,23 @@ def api(request):
     data = [{"movieId": int(i), "title": movies.title[i], "genres": movies.genres[i].split("|")} for i in ids]
     return JsonResponse({"type": kind, "recommendations": data})
 
-urlpatterns = [path("", home), path("api/recommend/", api)]
+def similar(request):
+    from django.http import JsonResponse
+    from sklearn.metrics.pairwise import cosine_similarity
+    movie = request.GET.get("movie", "")
+    user = request.GET.get("user", "")
+    out = {}
+    if movie.isdigit() and int(movie) in matrix.columns:
+        items = svd.components_.T
+        i = matrix.columns.get_loc(int(movie))
+        s = pd.Series(cosine_similarity(items[[i]], items)[0], index=matrix.columns)
+        out["movie"] = movies.title[int(movie)]
+        out["similar_movies"] = [movies.title[m] for m in s.drop(int(movie)).nlargest(10).index]
+    if user.isdigit() and int(user) in matrix.index:
+        i = matrix.index.get_loc(int(user))
+        s = pd.Series(cosine_similarity(f[[i]], f)[0], index=matrix.index)
+        out["similar_users"] = [int(u) for u in s.drop(int(user)).nlargest(5).index]
+    return JsonResponse(out)
+
+urlpatterns = [path("api/similar/", similar), path("", home), path("api/recommend/", api)]
 execute_from_command_line(sys.argv)

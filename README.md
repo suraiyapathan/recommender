@@ -22,3 +22,7 @@ GET /api/recommend/?user=2 returns top 10 movies as JSON.
 
 ## Database (PostgreSQL)
 Before running web.py: createdb recommender, then python load_db.py
+
+## Posters
+Set TMDB_KEY before running. Also: pip install requests
+This product uses the TMDB API but is not endorsed or certified by TMDB.
