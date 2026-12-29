@@ -19,3 +19,6 @@ eval.py: baseline and first attempt. eval2.py: final model.
 
 ## API
 GET /api/recommend/?user=2 returns top 10 movies as JSON.
+
+## Database (PostgreSQL)
+Before running web.py: createdb recommender, then python load_db.py

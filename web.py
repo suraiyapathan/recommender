@@ -10,8 +10,10 @@ from django.utils.html import escape
 
 settings.configure(DEBUG=True, ROOT_URLCONF=__name__, SECRET_KEY="local-demo")
 
-movies = pd.read_csv("ml-latest-small/movies.csv").set_index("movieId")
-ratings = pd.read_csv("ml-latest-small/ratings.csv")
+from sqlalchemy import create_engine
+engine = create_engine("postgresql+psycopg://@localhost/recommender")
+movies = pd.read_sql('SELECT * FROM movies ORDER BY "movieId"', engine, index_col="movieId")
+ratings = pd.read_sql('SELECT * FROM ratings', engine)
 matrix = ratings.pivot_table(index="userId", columns="movieId", values="rating").fillna(0)
 svd = TruncatedSVD(n_components=20, random_state=42)
 f = svd.fit_transform(matrix)
