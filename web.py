@@ -58,5 +58,15 @@ def home(request):
     </form>
     <h2>{escape(heading)}</h2><ol>{items}</ol></body>""")
 
-urlpatterns = [path("", home)]
+def api(request):
+    from django.http import JsonResponse
+    user = request.GET.get("user", "")
+    if user.isdigit() and int(user) in matrix.index:
+        kind, ids = "personalized", hybrid(int(user))
+    else:
+        kind, ids = "popular", popular.head(10).index
+    data = [{"movieId": int(i), "title": movies.title[i], "genres": movies.genres[i].split("|")} for i in ids]
+    return JsonResponse({"type": kind, "recommendations": data})
+
+urlpatterns = [path("", home), path("api/recommend/", api)]
 execute_from_command_line(sys.argv)
