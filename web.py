@@ -95,6 +95,27 @@ def top(genre):
 def stars(i):
     return round(float(s["mean"].get(i, 0)), 1)
 
+def trailer(i):
+    try:
+        r = requests.get(f"https://api.themoviedb.org/3/movie/{int(links[i])}/videos", params={"api_key": KEY}, timeout=5)
+        for v in r.json().get("results", []):
+            if v["site"] == "YouTube" and v["type"] == "Trailer":
+                return f'<h2>Trailer</h2><iframe style="margin:0 4%;width:92%;max-width:800px;aspect-ratio:16/9;border:0" src="https://www.youtube.com/embed/{v["key"]}" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>'
+    except Exception as e:
+        print("Trailer nahi mila:", type(e).__name__)
+    return "<h2>Trailer available nahi hai</h2>"
+
+def watch(i):
+    try:
+        r = requests.get(f"https://api.themoviedb.org/3/movie/{int(links[i])}/watch/providers", params={"api_key": KEY}, timeout=5)
+        d = r.json().get("results", {}).get("IN", {})
+        names = sorted({p["provider_name"] for k in ("flatrate", "rent", "buy") for p in d.get(k, [])})
+        if names:
+            return f'<h2>Kahan dekhein</h2><p style="margin:8px 4%">{escape(", ".join(names))} · <a style="color:#ff4d5a" target="_blank" href="{escape(d["link"])}">Poori jaankari</a><br><small>Data: JustWatch</small></p>'
+    except Exception as e:
+        print("Platform info nahi mili:", type(e).__name__)
+    return "<h2>India mein platform ki jaankari nahi mili</h2>"
+
 def movie_page(i):
     from sklearn.metrics.pairwise import cosine_similarity
     items = svd.components_.T
@@ -104,7 +125,7 @@ def movie_page(i):
     return HttpResponse(f"""{STYLE}<nav><a class="logo" href="/">CineMatch</a></nav>
     <div class="hero"><h1>{escape(movies.title[i])}</h1>
     <div>{escape(movies.genres[i].replace("|", " · "))}</div>
-    <div>★ {stars(i)} / 5</div></div>{row("Is movie jaisi aur movies", ids)}""")
+    <div>★ {stars(i)} / 5</div></div>{trailer(i)}{watch(i)}{row("Is movie jaisi aur movies", ids)}""")
 
 def home(request):
     m = request.GET.get("movie", "")
@@ -114,7 +135,7 @@ def home(request):
     genre = request.GET.get("genre", "")
     if user.isdigit() and int(user) in matrix.index:
         ids = hybrid(int(user))
-        rows = row("Aapke liye", ids) + row("Aapki top rated movies", matrix.loc[int(user)].nlargest(10).index)
+        rows = row("AI Picks: Aapke liye", ids) + row("Aapki top rated movies", matrix.loc[int(user)].nlargest(10).index)
     else:
         ids = top(genre)
         rows = row("Popular " + (genre or "movies"), ids)
@@ -129,7 +150,7 @@ def home(request):
     <select name="genre"><option value="">All genres</option>{options}</select>
     <button>Recommend</button></form></nav>
     <div class="hero"><div>TOP PICK</div><h1>{escape(movies.title[hero])}</h1>
-    <div>{escape(movies.genres[hero].replace("|", " · "))}</div></div>{rows}""")
+    <div>{escape(movies.genres[hero].replace("|", " · "))}</div><div>★ {stars(hero)} / 5</div></div>{rows}""")
 
 def api(request):
     from django.http import JsonResponse
